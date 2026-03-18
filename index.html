@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RunTracker Pro</title>
+
+<style>
+    body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto;
+        color: white;
+        background: #0b0b0f;
+        overflow-x: hidden;
+    }
+
+    /* Landing Page */
+    .landing {
+        height: 100vh;
+        background: url('https://images.unsplash.com/photo-1552674605-db6ffd4facb5?auto=format&fit=crop&w=1950&q=80') no-repeat center/cover;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        backdrop-filter: blur(10px);
+    }
+
+    .overlay {
+        background: rgba(0,0,0,0.6);
+        padding: 40px;
+        border-radius: 20px;
+        animation: fadeIn 1.5s ease;
+    }
+
+    h1 {
+        font-size: 3rem;
+        background: linear-gradient(90deg, #00f5ff, #ff00ff);
+        -webkit-background-clip: text;
+        color: transparent;
+    }
+
+    button {
+        padding: 15px 30px;
+        border: none;
+        border-radius: 30px;
+        font-size: 1.2rem;
+        cursor: pointer;
+        background: linear-gradient(90deg, #00f5ff, #ff00ff);
+        color: white;
+        transition: 0.3s;
+    }
+
+    button:hover {
+        transform: scale(1.05);
+        opacity: 0.9;
+    }
+
+    /* App UI */
+    .app {
+        display: none;
+        padding: 20px;
+        text-align: center;
+    }
+
+    .stats {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 15px;
+        margin-top: 20px;
+    }
+
+    .card {
+        background: rgba(255,255,255,0.05);
+        padding: 20px;
+        border-radius: 20px;
+        backdrop-filter: blur(10px);
+        box-shadow: 0 0 20px rgba(0,255,255,0.2);
+    }
+
+    .value {
+        font-size: 2rem;
+        font-weight: bold;
+    }
+
+    canvas {
+        margin-top: 20px;
+    }
+
+    @keyframes fadeIn {
+        from {opacity: 0; transform: translateY(20px);}
+        to {opacity: 1; transform: translateY(0);}
+    }
+</style>
+</head>
+
+<body>
+
+<!-- LANDING PAGE -->
+<div class="landing" id="landing">
+    <div class="overlay">
+        <h1>RunTracker Pro</h1>
+        <p>Track your run in real-time with stunning visuals</p>
+        <button onclick="startApp()">Start Running</button>
+    </div>
+</div>
+
+<!-- APP -->
+<div class="app" id="app">
+    <h2>🏃 Live Tracking</h2>
+
+    <div class="stats">
+        <div class="card">
+            <div>Distance</div>
+            <div class="value" id="distance">0.00 km</div>
+        </div>
+
+        <div class="card">
+            <div>Speed</div>
+            <div class="value" id="speed">0 km/h</div>
+        </div>
+
+        <div class="card">
+            <div>Avg Speed</div>
+            <div class="value" id="avgSpeed">0 km/h</div>
+        </div>
+
+        <div class="card">
+            <div>Time</div>
+            <div class="value" id="time">00:00</div>
+        </div>
+    </div>
+
+    <!-- Analog Gauge -->
+    <canvas id="speedGauge" width="300" height="150"></canvas>
+</div>
+
+<script>
+let watchId;
+let lastPosition = null;
+let distance = 0;
+let startTime;
+let speeds = [];
+
+// Start App
+function startApp() {
+    document.getElementById("landing").style.display = "none";
+    document.getElementById("app").style.display = "block";
+
+    startTime = Date.now();
+    startTimer();
+
+    if (navigator.geolocation) {
+        watchId = navigator.geolocation.watchPosition(updatePosition, error, {
+            enableHighAccuracy: true
+        });
+    } else {
+        alert("Geolocation not supported");
+    }
+}
+
+// Timer
+function startTimer() {
+    setInterval(() => {
+        let elapsed = Math.floor((Date.now() - startTime) / 1000);
+        let min = String(Math.floor(elapsed / 60)).padStart(2, '0');
+        let sec = String(elapsed % 60).padStart(2, '0');
+        document.getElementById("time").innerText = `${min}:${sec}`;
+    }, 1000);
+}
+
+// Update Position
+function updatePosition(position) {
+    const { latitude, longitude, speed } = position.coords;
+
+    if (lastPosition) {
+        let d = getDistance(lastPosition, { latitude, longitude });
+        distance += d;
+    }
+
+    lastPosition = { latitude, longitude };
+
+    let speedKmh = speed ? speed * 3.6 : 0;
+    speeds.push(speedKmh);
+
+    let avgSpeed = speeds.reduce((a,b)=>a+b,0) / speeds.length;
+
+    document.getElementById("distance").innerText = (distance/1000).toFixed(2) + " km";
+    document.getElementById("speed").innerText = speedKmh.toFixed(1) + " km/h";
+    document.getElementById("avgSpeed").innerText = avgSpeed.toFixed(1) + " km/h";
+
+    drawGauge(speedKmh);
+}
+
+// Distance Calculation (Haversine)
+function getDistance(p1, p2) {
+    const R = 6371e3;
+    const φ1 = p1.latitude * Math.PI/180;
+    const φ2 = p2.latitude * Math.PI/180;
+    const Δφ = (p2.latitude - p1.latitude) * Math.PI/180;
+    const Δλ = (p2.longitude - p1.longitude) * Math.PI/180;
+
+    const a = Math.sin(Δφ/2) * Math.sin(Δφ/2) +
+              Math.cos(φ1) * Math.cos(φ2) *
+              Math.sin(Δλ/2) * Math.sin(Δλ/2);
+
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return R * c;
+}
+
+// Gauge
+function drawGauge(speed) {
+    const canvas = document.getElementById("speedGauge");
+    const ctx = canvas.getContext("2d");
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    let maxSpeed = 20;
+    let angle = (speed / maxSpeed) * Math.PI;
+
+    // Arc
+    ctx.beginPath();
+    ctx.arc(150, 150, 100, Math.PI, 2*Math.PI);
+    ctx.strokeStyle = "#333";
+    ctx.lineWidth = 15;
+    ctx.stroke();
+
+    // Progress
+    ctx.beginPath();
+    ctx.arc(150, 150, 100, Math.PI, Math.PI + angle);
+    ctx.strokeStyle = "#00f5ff";
+    ctx.lineWidth = 15;
+    ctx.stroke();
+
+    // Needle
+    let x = 150 + 80 * Math.cos(Math.PI + angle);
+    let y = 150 + 80 * Math.sin(Math.PI + angle);
+
+    ctx.beginPath();
+    ctx.moveTo(150,150);
+    ctx.lineTo(x,y);
+    ctx.strokeStyle = "#ff00ff";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+}
+
+function error() {
+    alert("Enable GPS for tracking!");
+}
+</script>
+
+</body>
+</html><!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RunTracker Pro</title>
+
+<style>
+    body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto;
+        color: white;
+        background: #0b0b0f;
+        overflow-x: hidden;
+    }
+
+    /* Landing Page */
+    .landing {
+        height: 100vh;
+        background: url('https://images.unsplash.com/photo-1552674605-db6ffd4facb5?auto=format&fit=crop&w=1950&q=80') no-repeat center/cover;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        backdrop-filter: blur(10px);
+    }
+
+    .overlay {
+        background: rgba(0,0,0,0.6);
+        padding: 40px;
+        border-radius: 20px;
+        animation: fadeIn 1.5s ease;
+    }
+
+    h1 {
+        font-size: 3rem;
+        background: linear-gradient(90deg, #00f5ff, #ff00ff);
+        -webkit-background-clip: text;
+        color: transparent;
+    }
+
+    button {
+        padding: 15px 30px;
+        border: none;
+        border-radius: 30px;
+        font-size: 1.2rem;
+        cursor: pointer;
+        background: linear-gradient(90deg, #00f5ff, #ff00ff);
+        color: white;
+        transition: 0.3s;
+    }
+
+    button:hover {
+        transform: scale(1.05);
+        opacity: 0.9;
+    }
+
+    /* App UI */
+    .app {
+        display: none;
+        padding: 20px;
+        text-align: center;
+    }
+
+    .stats {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 15px;
+        margin-top: 20px;
+    }
+
+    .card {
+        background: rgba(255,255,255,0.05);
+        padding: 20px;
+        border-radius: 20px;
+        backdrop-filter: blur(10px);
+        box-shadow: 0 0 20px rgba(0,255,255,0.2);
+    }
+
+    .value {
+        font-size: 2rem;
+        font-weight: bold;
+    }
+
+    canvas {
+        margin-top: 20px;
+    }
+
+    @keyframes fadeIn {
+        from {opacity: 0; transform: translateY(20px);}
+        to {opacity: 1; transform: translateY(0);}
+    }
+</style>
+</head>
+
+<body>
+
+<!-- LANDING PAGE -->
+<div class="landing" id="landing">
+    <div class="overlay">
+        <h1>RunTracker Pro</h1>
+        <p>Track your run in real-time with stunning visuals</p>
+        <button onclick="startApp()">Start Running</button>
+    </div>
+</div>
+
+<!-- APP -->
+<div class="app" id="app">
+    <h2>🏃 Live Tracking</h2>
+
+    <div class="stats">
+        <div class="card">
+            <div>Distance</div>
+            <div class="value" id="distance">0.00 km</div>
+        </div>
+
+        <div class="card">
+            <div>Speed</div>
+            <div class="value" id="speed">0 km/h</div>
+        </div>
+
+        <div class="card">
+            <div>Avg Speed</div>
+            <div class="value" id="avgSpeed">0 km/h</div>
+        </div>
+
+        <div class="card">
+            <div>Time</div>
+            <div class="value" id="time">00:00</div>
+        </div>
+    </div>
+
+    <!-- Analog Gauge -->
+    <canvas id="speedGauge" width="300" height="150"></canvas>
+</div>
+
+<script>
+let watchId;
+let lastPosition = null;
+let distance = 0;
+let startTime;
+let speeds = [];
+
+// Start App
+function startApp() {
+    document.getElementById("landing").style.display = "none";
+    document.getElementById("app").style.display = "block";
+
+    startTime = Date.now();
+    startTimer();
+
+    if (navigator.geolocation) {
+        watchId = navigator.geolocation.watchPosition(updatePosition, error, {
+            enableHighAccuracy: true
+        });
+    } else {
+        alert("Geolocation not supported");
+    }
+}
+
+// Timer
+function startTimer() {
+    setInterval(() => {
+        let elapsed = Math.floor((Date.now() - startTime) / 1000);
+        let min = String(Math.floor(elapsed / 60)).padStart(2, '0');
+        let sec = String(elapsed % 60).padStart(2, '0');
+        document.getElementById("time").innerText = `${min}:${sec}`;
+    }, 1000);
+}
+
+// Update Position
+function updatePosition(position) {
+    const { latitude, longitude, speed } = position.coords;
+
+    if (lastPosition) {
+        let d = getDistance(lastPosition, { latitude, longitude });
+        distance += d;
+    }
+
+    lastPosition = { latitude, longitude };
+
+    let speedKmh = speed ? speed * 3.6 : 0;
+    speeds.push(speedKmh);
+
+    let avgSpeed = speeds.reduce((a,b)=>a+b,0) / speeds.length;
+
+    document.getElementById("distance").innerText = (distance/1000).toFixed(2) + " km";
+    document.getElementById("speed").innerText = speedKmh.toFixed(1) + " km/h";
+    document.getElementById("avgSpeed").innerText = avgSpeed.toFixed(1) + " km/h";
+
+    drawGauge(speedKmh);
+}
+
+// Distance Calculation (Haversine)
+function getDistance(p1, p2) {
+    const R = 6371e3;
+    const φ1 = p1.latitude * Math.PI/180;
+    const φ2 = p2.latitude * Math.PI/180;
+    const Δφ = (p2.latitude - p1.latitude) * Math.PI/180;
+    const Δλ = (p2.longitude - p1.longitude) * Math.PI/180;
+
+    const a = Math.sin(Δφ/2) * Math.sin(Δφ/2) +
+              Math.cos(φ1) * Math.cos(φ2) *
+              Math.sin(Δλ/2) * Math.sin(Δλ/2);
+
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return R * c;
+}
+
+// Gauge
+function drawGauge(speed) {
+    const canvas = document.getElementById("speedGauge");
+    const ctx = canvas.getContext("2d");
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    let maxSpeed = 20;
+    let angle = (speed / maxSpeed) * Math.PI;
+
+    // Arc
+    ctx.beginPath();
+    ctx.arc(150, 150, 100, Math.PI, 2*Math.PI);
+    ctx.strokeStyle = "#333";
+    ctx.lineWidth = 15;
+    ctx.stroke();
+
+    // Progress
+    ctx.beginPath();
+    ctx.arc(150, 150, 100, Math.PI, Math.PI + angle);
+    ctx.strokeStyle = "#00f5ff";
+    ctx.lineWidth = 15;
+    ctx.stroke();
+
+    // Needle
+    let x = 150 + 80 * Math.cos(Math.PI + angle);
+    let y = 150 + 80 * Math.sin(Math.PI + angle);
+
+    ctx.beginPath();
+    ctx.moveTo(150,150);
+    ctx.lineTo(x,y);
+    ctx.strokeStyle = "#ff00ff";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+}
+
+function error() {
+    alert("Enable GPS for tracking!");
+}
+</script>
+
+</body>
+</html>
